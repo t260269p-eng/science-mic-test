@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>音の研究室 v1.2</title>
+<title>音の研究室 v1.3</title>
 <style>
 :root{--bg:#f4f6fa;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#d6dbe4;--accent:#2563eb}
 *{box-sizing:border-box}
@@ -99,10 +99,19 @@ select{font:inherit;padding:9px;border:1px solid #cbd5e1;background:white;color:
       <div class="waveMode" role="group" aria-label="波形表示">
         <button id="idealMode" aria-pressed="true">理想波形（滑らか）</button>
         <button id="rawMode" aria-pressed="false">実測波形（そのまま）</button>
-        <button id="freezeWave" class="light">一時停止</button>
-        <button id="clearLive" class="light">表示を消す</button>
+        <label for="liveGain"><b>縦軸の範囲</b></label>
+        <select id="liveGain">
+          <option value=".005">±0.5%（拡大）</option>
+          <option value=".01">±1%</option>
+          <option value=".02">±2%</option>
+          <option value=".05">±5%</option>
+          <option value=".1" selected>±10%</option>
+          <option value=".2">±20%</option>
+          <option value=".5">±50%</option>
+          <option value="1">±100%</option>
+        </select>
       </div>
-      <p id="waveExplain" class="small">測定した基本周波数と基本振動の振幅から、ノイズを含まない正弦波を再構成します。</p>
+      <p id="waveExplain" class="small">今の音から滑らかな正弦波を再構成します。音が消えると中心線に戻ります。</p>
       <div class="rangeRow" style="margin-bottom:12px">
         <label for="timeWindow"><b>横軸の時間幅</b></label>
         <input id="timeWindow" type="range" min="5" max="100" step="5" value="20">
@@ -131,6 +140,7 @@ select{font:inherit;padding:9px;border:1px solid #cbd5e1;background:white;color:
 
     <div class="card">
       <h2>2つの音を比べる</h2>
+      <p class="small">音が鳴っている間に記録ボタンを押してください。</p>
       <div class="row">
         <button id="saveA">音①を記録</button>
         <button id="saveB" class="alt">音②を記録</button>
@@ -253,8 +263,9 @@ let micRequest=0;
 let stream=null, ac=null, analyser=null, source=null, raf=null;
 let data=null, smoothFreq=null, currentLevel=0, currentFreq=null, currentConfidence=0;
 let snapA=null,snapB=null;
-let displayMs=20, waveMode='ideal', frozen=false, liveFrame=null, lastValidFrame=null, lastRawFrame=null;
-let lastPitchTime=-Infinity, lastPitchResult=null, tonePeakFrame=null;
+let displayMs=20,waveMode='ideal',liveFrame=null,liveGain=.1;
+let lastPitchTime=-Infinity,lastPitchResult=null,liveAmp=0,liveFreq=null,lastLiveTime=null;
+let currentAudible=false,liveWasAudible=false;
 
 function rawPeak(frame){
   let p=0;if(frame?.wave)for(const v of frame.wave)p=Math.max(p,Math.abs(v));
@@ -299,6 +310,10 @@ function drawWaveGraph(canvasId,frame,scale,color,emptyText){
     g.fillText(i===0?'0':(i>0?'+':'−')+(scale*100).toPrecision(2)+'%',l-5,y+4);
   }
   if(!frame||(waveMode==='ideal'&&!(frame.freq>0&&frame.amp>0))){
+    if(canvasId==='scope'){
+      g.strokeStyle=color;g.lineWidth=2.5;g.beginPath();g.moveTo(l,mid);g.lineTo(r,mid);g.stroke();
+      return;
+    }
     g.fillStyle='#cbd5e1';g.font='18px sans-serif';g.textAlign='center';
     g.fillText(frame?'音程を特定できません':emptyText,(l+r)/2,mid-15);
     return;
@@ -332,35 +347,75 @@ function updateCompare(){
 }
 function renderLive(){
   const f=liveFrame;
-  const scale=commonScale(f);
-  drawWaveGraph('scope',f,scale,'#4ade80','音を入力してください');
-  $('liveScale').textContent='ライブ縦軸：±'+(scale*100).toPrecision(2)+'%（自動調整）';
+  drawWaveGraph('scope',f,liveGain,'#4ade80','');
+  const clipped=framePeak(f)>liveGain;
+  $('liveScale').textContent='固定縦軸：±'+(liveGain*100)+'%'+(clipped?' ／ 波形が範囲外です（縦軸の範囲を広げる）':'');
   $('freq').textContent=f?.freq?Math.round(f.freq):'---';
   $('note').textContent=f?.freq?noteName(f.freq):'---';
   $('confidence').textContent=f?.freq?Math.round(f.confidence*100)+'%':'---';
-  $('liveWaveStatus').textContent=frozen?'一時停止中（この波形を記録できます）':!stream?(f?'停止中・最後の波形':'マイクを開始してください'):waveMode==='ideal'&&f===lastValidFrame&&f!==lastRawFrame?'直前の音を保持中（最も大きく響いた波形）':!f?'音程のある音を待っています（周囲を静かに）':'測定中';
+  $('liveWaveStatus').textContent=!stream?'マイク停止中':!currentAudible?'無音':waveMode==='ideal'&&!f?.freq?'音程のある音を待っています':'リアルタイム測定中';
+  const canSave=!!(stream&&currentAudible&&f&&(waveMode==='raw'||f.freq));
+  $('saveA').disabled=$('saveB').disabled=!canSave;
 }
 function setWaveMode(m){
   waveMode=m;
   $('idealMode').setAttribute('aria-pressed',String(m==='ideal'));
   $('rawMode').setAttribute('aria-pressed',String(m==='raw'));
-  $('waveExplain').textContent=m==='ideal'?'測定した基本周波数と基本振動の振幅から再構成した正弦波です（実測波形そのものではありません）。':'マイクが受け取った波形をそのまま表示します。';
-  if(!frozen)liveFrame=m==='ideal'?lastValidFrame:lastRawFrame;
+  $('waveExplain').textContent=m==='ideal'?'今の音の基本周波数と振幅から再構成した正弦波です。音が消えると中心線に戻ります。':'マイクが受け取った今の波形をそのまま表示します。';
   renderLive();updateCompare();
 }
 $('idealMode').onclick=()=>setWaveMode('ideal');
 $('rawMode').onclick=()=>setWaveMode('raw');
-$('freezeWave').onclick=()=>{
-  frozen=!frozen;
-  $('freezeWave').textContent=frozen?'再開':'一時停止';
-  if(!frozen)liveFrame=waveMode==='ideal'?lastValidFrame:lastRawFrame;
+$('liveGain').onchange=()=>{liveGain=Number($('liveGain').value)||.1;renderLive();};
+function clearLive(){
+  liveFrame=null;liveAmp=0;liveFreq=null;lastLiveTime=null;
+  currentAudible=liveWasAudible=false;
+  lastPitchTime=-Infinity;lastPitchResult=null;smoothFreq=null;
   renderLive();
-};
-$('clearLive').onclick=()=>{
-  liveFrame=lastValidFrame=lastRawFrame=tonePeakFrame=null;frozen=false;
-  $('freezeWave').textContent='一時停止';lastPitchTime=-Infinity;smoothFreq=null;
-  renderLive();
-};
+}
+function recentRms(buf,rate,ms=24){
+  const n=Math.min(buf.length,Math.max(1,Math.round(rate*ms/1000))),offset=buf.length-n;
+  let sum=0,sq=0;
+  for(let i=offset;i<buf.length;i++){sum+=buf[i];sq+=buf[i]*buf[i];}
+  return Math.sqrt(Math.max(0,sq/n-(sum/n)**2));
+}
+function advanceLive(buf,rate,now){
+  const rms=recentRms(buf,rate,24);
+  const dt=lastLiveTime===null?16:Math.max(0,Math.min(60,now-lastLiveTime));
+  lastLiveTime=now;
+  currentAudible=rms>=.0025;
+  // Silence clears all pitch/amplitude history: no retained note or ghost waveform.
+  if(!currentAudible){
+    liveAmp=0;liveFreq=null;lastPitchTime=-Infinity;lastPitchResult=null;
+    liveWasAudible=false;
+    liveFrame=waveMode==='raw'?{wave:buf,sampleRate:rate,level:0,freq:null,confidence:0,amp:0}:null;
+    return;
+  }
+  if(!liveWasAudible||now-lastPitchTime>=34||!lastPitchResult){
+    const latest=buf.subarray(Math.max(0,buf.length-Math.round(rate*.065)));
+    const r=detectPitch(latest,rate);
+    if(r.freq){
+      // Measure the most recent cycles, not an earlier louder part of the sound.
+      const window=Math.round(rate*Math.min(.065,Math.max(.026,2.5/r.freq)));
+      r.amp=fundamentalAmplitude(buf,rate,r.freq,window);
+      r.rms=rms;
+      if(r.amp<.0015)r.freq=null;
+    }
+    lastPitchResult=r;lastPitchTime=now;
+  }
+  liveWasAudible=true;
+  const r=lastPitchResult;
+  if(r?.freq){
+    const targetAmp=Math.min(r.amp*Math.min(2.5,rms/Math.max(.0025,r.rms)),Math.SQRT2*rms*1.25);
+    const k=1-Math.exp(-dt/27);
+    liveAmp+=k*(targetAmp-liveAmp);
+    // Correct small measurement jitter; a real change in pitch is shown without a false glissando.
+    liveFreq=liveFreq&&Math.abs(Math.log2(r.freq/liveFreq))<.08?liveFreq+(r.freq-liveFreq)*k:r.freq;
+  }else{
+    liveAmp=0;liveFreq=null;
+  }
+  liveFrame={wave:buf,sampleRate:rate,level:Math.min(100,Math.round(rms*300)),freq:liveFreq,confidence:r?.confidence||0,amp:liveAmp};
+}
 
 let gameActive=false, round=0, score=0, challenge=null, hold=0, lastTime=0;
 
@@ -438,41 +493,31 @@ function drawScope(){
   if(mode==='strike'){pollStrike();raf=requestAnimationFrame(drawScope);return;}
   analyser.getFloatTimeDomainData(data);
 
+  const now=performance.now();
+  // Lab display is refreshed for every animation frame; pitch is re-analysed ~30 times/s.
+  if(mode==='lab'){
+    advanceLive(data,ac.sampleRate,now);
+    currentLevel=Math.min(100,Math.round(recentRms(data,ac.sampleRate,24)*300));
+    $('levelBar').style.width=currentLevel+'%';
+    $('levelText').textContent=currentLevel;
+    renderLive();
+    raf=requestAnimationFrame(drawScope);return;
+  }
   let rms=0;
   for(let i=0;i<data.length;i++)rms+=data[i]*data[i];
   rms=Math.sqrt(rms/data.length);
   currentLevel=Math.min(100,Math.round(rms*300));
-  $('levelBar').style.width=currentLevel+'%';
-  $('levelText').textContent=currentLevel;
   $('gameLevel').textContent=currentLevel;
-
-  const now=performance.now();
   if(now-lastPitchTime>=50||!lastPitchResult){
     lastPitchTime=now;
     lastPitchResult=detectPitch(data,ac.sampleRate);
     const r=lastPitchResult;
     currentConfidence=r.confidence||0;
     if(r.freq){
-      // Do not blend different notes into a fictitious intermediate frequency.
       smoothFreq=smoothFreq&&Math.abs(Math.log2(r.freq/smoothFreq))<.025?smoothFreq*.45+r.freq*.55:r.freq;
       currentFreq=smoothFreq;
     }else{smoothFreq=currentFreq=null;}
     $('gameFreq').textContent=currentFreq?Math.round(currentFreq):'---';
-    if(mode==='lab'){
-      const frame={wave:Array.from(data),sampleRate:ac.sampleRate,level:currentLevel,freq:r.freq,confidence:r.confidence,amp:r.amp};
-      const prev=lastRawFrame;
-      lastRawFrame=frame;
-      if(r.freq&&r.amp>0){
-        // After a pluck, retain the strongest valid portion, not the barely audible tail.
-        if(!prev?.freq||Math.abs(Math.log2(frame.freq/prev.freq))>.07||frame.amp>prev.amp*1.7)tonePeakFrame=frame;
-        if(!tonePeakFrame||frame.amp>tonePeakFrame.amp)tonePeakFrame=frame;
-        lastValidFrame=frame;
-      }else if(tonePeakFrame){lastValidFrame=tonePeakFrame;}
-      if(!frozen){
-        liveFrame=waveMode==='ideal'?lastValidFrame:lastRawFrame;
-        renderLive();
-      }
-    }
   }
   updateGame(performance.now());
   raf=requestAnimationFrame(drawScope);
@@ -497,7 +542,7 @@ $('startMic').onclick=async()=>{
     analyser=ac.createAnalyser();
     analyser.fftSize=8192;
     lastPitchTime=-Infinity;lastPitchResult=null;
-    if(mode==='lab'){$('clearLive').onclick();}
+    if(mode==='lab'){clearLive();}
     analyser.smoothingTimeConstant=0;
     data=new Float32Array(analyser.fftSize);
     source=ac.createMediaStreamSource(stream);
@@ -532,15 +577,15 @@ function stopMic(){
   $('stopMic').disabled=true;
   $('strikeStatus').textContent='停止中（結果は保持）';
   status('停止しました');
-  if(mode==='lab')renderLive();
+  if(mode==='lab'){clearLive();$('levelBar').style.width='0%';$('levelText').textContent='0';}
 }
 $('stopMic').onclick=stopMic;
 window.addEventListener('pagehide',stopMic);
 
 function saveSnap(which){
   const frame=liveFrame;
-  if(!frame||(waveMode==='ideal'&&!frame.freq)){
-    alert('先に音を測定してください。音程が分かりにくい音は実測波形に切り替えてください。');return;
+  if(!stream||!currentAudible||!frame||(waveMode==='ideal'&&!frame.freq)){
+    alert('音が鳴っている間に記録してください。音程が分かりにくい音は実測波形に切り替えてください。');return;
   }
   const snapshot={...frame,wave:Array.from(frame.wave)};
   if(which==='A')snapA=snapshot;else snapB=snapshot;
