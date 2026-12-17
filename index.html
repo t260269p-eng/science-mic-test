@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>音の研究室 v1</title>
+<title>音の研究室 v1.1</title>
 <style>
 :root{--bg:#f4f6fa;--card:#fff;--text:#1f2937;--muted:#6b7280;--border:#d6dbe4;--accent:#2563eb}
 *{box-sizing:border-box}
@@ -13,7 +13,7 @@ h1{margin:0 0 8px;font-size:28px}
 h2{margin:0 0 14px}
 p{line-height:1.6}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin:14px 0}
-.menu{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.menu{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .menu button{min-height:120px;font-size:22px}
 button{border:0;border-radius:12px;padding:13px 18px;font-size:16px;font-weight:800;cursor:pointer;background:var(--accent);color:white}
 button.alt{background:#374151}
@@ -36,7 +36,24 @@ canvas{display:block;width:100%;height:230px;background:#111827;border-radius:12
 .progress{height:26px;background:#e5e7eb;border-radius:999px;overflow:hidden}
 .progressFill{height:100%;width:0;background:#111827}
 .score{font-size:28px;font-weight:900}
-@media(max-width:700px){.menu,.grid2{grid-template-columns:1fr}.wrap{padding:10px}}
+.strikeBtn{background:#087d79}
+.strikeTop{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center}
+.strikeResult{padding:16px;border:1px solid #cbd5e1;border-radius:14px;background:#f0fdfa;text-align:center}
+.strikeNote{font-size:clamp(54px,8vw,90px);font-weight:900;line-height:1.1;color:#075e59}
+.strikeHz{font-size:32px;font-weight:900}
+.strikeMessage{font-weight:800;font-size:18px;min-height:1.6em}
+select{font:inherit;padding:9px;border:1px solid #cbd5e1;background:white;color:#1f2937;border-radius:8px;max-width:100%}
+.keys{position:relative;height:104px;display:flex;margin:12px 0 6px;max-width:650px}
+.key{flex:1;border:1px solid #9ca3af;border-radius:0 0 7px 7px;background:white;display:flex;justify-content:center;align-items:flex-end;padding-bottom:9px;font-weight:bold;color:#1f2937}
+.key.black{position:absolute;top:0;width:8%;height:60%;background:#243244;color:white;font-size:12px;z-index:1;padding-bottom:5px}
+.key.active{background:#0e948c!important;color:white!important;border-color:#075e59;box-shadow:inset 0 0 0 2px #075e59}
+.tuning{height:15px;border-radius:9px;background:linear-gradient(90deg,#dbeafe 0 45%,#b6f0d4 45% 55%,#fee2e2 55%);position:relative;margin:8px 4px}
+.tuning:before{content:'';position:absolute;left:50%;height:100%;border-left:2px solid #334155}
+.tuningMarker{position:absolute;top:-3px;transform:translateX(-50%);width:6px;height:21px;background:#111827;border-radius:2px}
+.historyTable{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.historyTable th,.historyTable td{text-align:center;border-bottom:1px solid #d6dbe4;padding:9px 4px}
+.historyTable th{background:#f1f5f9}
+@media(max-width:700px){.menu,.grid2,.strikeTop{grid-template-columns:1fr}.wrap{padding:10px}}
 </style>
 </head>
 <body>
@@ -45,9 +62,10 @@ canvas{display:block;width:100%;height:230px;background:#111827;border-radius:12
   <p class="small">音声は保存・送信しません。Chromebook内だけで解析します。</p>
 
   <div id="home" class="card">
-    <h2>どちらを使う？</h2>
+    <h2>どの実験をする？</h2>
     <div class="menu">
       <button id="labBtn">🔬 観察・比較モード<br><span class="small" style="color:white">波形・音量・周波数を調べる</span></button>
+      <button id="strikeBtn" class="strikeBtn">🎵 打音・音階測定<br><span class="small" style="color:white">物をたたいて音名を調べる</span></button>
       <button id="gameBtn" class="alt">🎮 音チャレンジ<br><span class="small" style="color:white">声で高さ・大きさをコントロール</span></button>
     </div>
   </div>
@@ -118,6 +136,52 @@ canvas{display:block;width:100%;height:230px;background:#111827;border-radius:12
     </div>
   </section>
 
+  <section id="strike" class="hidden">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">🎵 打音・音階測定</h2>
+        <span id="strikeStatus" class="status" role="status">マイクを開始してください</span>
+      </div>
+      <p>ビーカーや金属などを軽くたたこう。音が消えても測定結果は残ります。</p>
+      <div class="row">
+        <label for="strikeSensitivity"><b>検知感度</b></label>
+        <select id="strikeSensitivity"><option value="high">高め（小さな音）</option><option selected value="normal">標準</option><option value="low">低め（周りが騒がしいとき）</option></select>
+        <label for="strikeTarget"><b>目標音</b></label>
+        <select id="strikeTarget"><option value="">指定なし（最も近い音）</option></select>
+        <button id="strikeReset" class="light">もう一度測定</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="strikeTop">
+        <div class="strikeResult" aria-live="polite">
+          <div class="small">最も近い音名</div>
+          <div id="strikeNote" class="strikeNote">---</div>
+          <div id="strikeHz" class="strikeHz">--- Hz</div>
+          <div id="strikeDetail" class="small">物をたたいて測定</div>
+        </div>
+        <div>
+          <div id="strikeMessage" class="strikeMessage">まだ測定されていません</div>
+          <div id="tuningLabel" class="small">音程のずれ</div>
+          <div class="tuning"><div class="tuningMarker hidden" id="tuningMarker"></div></div>
+          <div class="row small" style="justify-content:space-between"><span>低い</span><span>ぴったり</span><span>高い</span></div>
+          <p class="small">※ 55〜4000 Hz の範囲で、強く響く周波数から音名を推定します。音程のはっきりしない打音は判定できません。</p>
+        </div>
+      </div>
+      <div class="keys" id="strikeKeys" aria-label="測定音の鍵盤"></div>
+      <div id="keyboardOctave" class="small"></div>
+    </div>
+    <div class="card">
+      <h2>たたいた音の波形（約180 ms）</h2>
+      <canvas id="strikeWave" width="900" height="180" style="height:180px"></canvas>
+      <p class="small">縦倍率は見やすいように自動調整しています。</p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">測定履歴</h2><button id="strikeClearHistory" class="light">履歴を消す</button></div>
+      <p class="small">測定するたびに自動記録（新しい順・最大12件）。ページを閉じると消えます。</p>
+      <table class="historyTable"><thead><tr><th>回</th><th>音名</th><th>周波数</th><th>目標音との差</th></tr></thead><tbody id="strikeHistory"><tr><td colspan="4" class="small">まだ記録されていません</td></tr></tbody></table>
+    </div>
+  </section>
+
   <section id="game" class="hidden">
     <div class="card">
       <h2>🎮 音チャレンジ</h2>
@@ -160,6 +224,7 @@ canvas{display:block;width:100%;height:230px;background:#111827;border-radius:12
 const $=id=>document.getElementById(id);
 
 let mode='home';
+let micRequest=0;
 let stream=null, ac=null, analyser=null, source=null, raf=null;
 let data=null, smoothFreq=null, currentLevel=0, currentFreq=null, currentConfidence=0;
 let snapA=null,snapB=null;
@@ -223,10 +288,13 @@ function showMode(m){
   $('common').classList.toggle('hidden',m==='home');
   $('lab').classList.toggle('hidden',m!=='lab');
   $('game').classList.toggle('hidden',m!=='game');
+  $('strike').classList.toggle('hidden',m!=='strike');
+  if(m==='strike') resetStrikeDetection();
 }
 $('labBtn').onclick=()=>showMode('lab');
 $('gameBtn').onclick=()=>showMode('game');
-$('homeBtn').onclick=()=>{gameActive=false;showMode('home')};
+$('strikeBtn').onclick=()=>showMode('strike');
+$('homeBtn').onclick=()=>{stopMic();showMode('home')};
 
 function status(s,cls=''){ $('status').textContent=s; $('status').className='status '+cls; }
 
@@ -278,6 +346,7 @@ function detectPitch(buf,sampleRate){
 
 function drawScope(){
   if(!analyser||!ac)return;
+  if(mode==='strike'){pollStrike();raf=requestAnimationFrame(drawScope);return;}
   analyser.getFloatTimeDomainData(data);
 
   let rms=0;
@@ -326,39 +395,60 @@ function drawScope(){
 }
 
 $('startMic').onclick=async()=>{
+  if(stream)return;
+  const request=++micRequest;
   $('startMic').disabled=true;status('マイク要求中…','warn');
   try{
-    stream=await navigator.mediaDevices.getUserMedia({
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('マイクを利用できない環境です（HTTPS・学校の設定を確認）');
+    const incoming=await navigator.mediaDevices.getUserMedia({
       audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},
       video:false
     });
+    if(request!==micRequest){incoming.getTracks().forEach(t=>t.stop());return;}
+    stream=incoming;
     const AC=window.AudioContext||window.webkitAudioContext;
     ac=new AC();
     if(ac.state==='suspended')await ac.resume();
+    if(request!==micRequest)return;
     analyser=ac.createAnalyser();
     analyser.fftSize=4096;
     analyser.smoothingTimeConstant=0;
     data=new Float32Array(analyser.fftSize);
     source=ac.createMediaStreamSource(stream);
     source.connect(analyser);
+    if(mode==='strike'){
+      strikeAnalyser=ac.createAnalyser();
+      strikeAnalyser.fftSize=32768;
+      strikeData=new Float32Array(strikeAnalyser.fftSize);
+      source.connect(strikeAnalyser);
+      resetStrikeDetection();
+    }
+    stream.getAudioTracks().forEach(t=>t.addEventListener('ended',()=>{if(request===micRequest){stopMic();status('マイクの接続が切れました','warn')}}));
     $('stopMic').disabled=false;
     status('マイク取得成功 ✅','ok');
     drawScope();
   }catch(e){
-    status(e.name||'Error','bad');
-  }finally{$('startMic').disabled=false}
+    if(request===micRequest){stopMic();status(e.name==='NotAllowedError'?'マイクの使用が許可されていません':e.message||e.name||'Error','bad');}
+  }finally{if(request===micRequest)$('startMic').disabled=!!stream;}
 };
 
-$('stopMic').onclick=()=>{
+function stopMic(){
+  ++micRequest;
   if(raf)cancelAnimationFrame(raf);
   if(stream)stream.getTracks().forEach(t=>t.stop());
   if(source)try{source.disconnect()}catch(e){}
   if(ac)try{ac.close()}catch(e){}
-  stream=ac=analyser=source=raf=null;
+  stream=ac=analyser=source=raf=strikeAnalyser=strikeData=null;
+  pendingStrike=null;
+  smoothFreq=currentFreq=null;currentConfidence=currentLevel=0;
   gameActive=false;
+  $('startMic').disabled=false;
   $('stopMic').disabled=true;
+  $('strikeStatus').textContent='停止中（結果は保持）';
   status('停止しました');
-};
+}
+$('stopMic').onclick=stopMic;
+window.addEventListener('pagehide',stopMic);
 
 function saveSnap(which){
   if(!stream){alert('先にマイクを開始してください');return}
@@ -413,6 +503,195 @@ $('timeWindow').addEventListener('input',()=>{
   if(snapA) drawStoredWave('waveA',snapA.wave,snapA.sampleRate);
   if(snapB) drawStoredWave('waveB',snapB.wave,snapB.sampleRate);
 });
+
+/* STRIKE */
+const pitchNames=['ド','ド♯','レ','レ♯','ミ','ファ','ファ♯','ソ','ソ♯','ラ','ラ♯','シ'];
+const pitchWestern=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+let strikeAnalyser=null,strikeData=null,pendingStrike=null,noiseFloor=.001,
+    calibrateUntil=0,quietSince=null,armed=false,holdUntil=0,lastStrike=null,strikeHistory=[],strikeCount=0;
+const midiOf=f=>Math.round(69+12*Math.log2(f/440));
+const midiHz=m=>440*2**((m-69)/12);
+const midiLabel=m=>pitchNames[(m%12+12)%12]+(Math.floor(m/12)-1);
+const westernLabel=m=>pitchWestern[(m%12+12)%12]+(Math.floor(m/12)-1);
+for(let m=36;m<=96;m++){
+  const opt=document.createElement('option');opt.value=m;
+  opt.textContent=midiLabel(m)+'（'+westernLabel(m)+'）';$('strikeTarget').append(opt);
+}
+function drawKeyboard(midi){
+  const octave=midi==null?4:Math.floor(midi/12)-1,base=(octave+1)*12;
+  const keys=$('strikeKeys');keys.replaceChildren();
+  const white=[0,2,4,5,7,9,11],black=[[1,1],[3,2],[6,4],[8,5],[10,6]];
+  const make=(m,isBlack,left)=>{
+    const el=document.createElement('div');el.className='key'+(isBlack?' black':'')+(m===midi?' active':'');
+    if(isBlack)el.style.left=(left-4)+'%';
+    el.textContent=pitchNames[m%12];el.setAttribute('aria-label',midiLabel(m)+(m===midi?' 測定音':''));
+    keys.append(el);
+  };
+  white.forEach(n=>make(base+n,false));
+  black.forEach(([n,p])=>make(base+n,true,p/7*100));
+  $('keyboardOctave').textContent='鍵盤：ド'+octave+'〜シ'+octave;
+}
+function resetStrikeDetection(){
+  pendingStrike=null;noiseFloor=.001;armed=false;quietSince=null;
+  calibrateUntil=(ac?ac.currentTime:0)+.4;holdUntil=0;
+  $('strikeStatus').textContent=stream?'周りの音を確認中…':'マイクを開始してください';
+}
+function fftPower(samples,rate){
+  // Hann window and zero padding; FFT peak interpolation gives finer frequency estimates.
+  let n=1;while(n<samples.length*4)n*=2;
+  const re=new Float64Array(n),im=new Float64Array(n);
+  let mean=0;for(const x of samples)mean+=x;mean/=samples.length;
+  for(let i=0;i<samples.length;i++)re[i]=(samples[i]-mean)*(.5-.5*Math.cos(2*Math.PI*i/(samples.length-1)));
+  for(let i=1,j=0;i<n;i++){
+    let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;
+    if(i<j){const t=re[i];re[i]=re[j];re[j]=t;}
+  }
+  for(let len=2;len<=n;len*=2){
+    const angle=-2*Math.PI/len,wr=Math.cos(angle),wi=Math.sin(angle);
+    for(let i=0;i<n;i+=len){
+      let ur=1,ui=0;
+      for(let j=0;j<len/2;j++){
+        const a=i+j,b=a+len/2,vr=re[b]*ur-im[b]*ui,vi=re[b]*ui+im[b]*ur;
+        re[b]=re[a]-vr;im[b]=im[a]-vi;re[a]+=vr;im[a]+=vi;
+        const r=ur*wr-ui*wi;ui=ur*wi+ui*wr;ur=r;
+      }
+    }
+  }
+  const p=new Float64Array(n/2);
+  for(let i=0;i<p.length;i++)p[i]=re[i]*re[i]+im[i]*im[i];
+  return {p,step:rate/n};
+}
+function analyzeStrike(wave,rate){
+  if(wave.length<rate*.04)return null;
+  // Separate early impact transient from the ringing sound.
+  const offset=Math.round(rate*.006);
+  const segment=wave.slice(offset,Math.min(wave.length,Math.round(rate*.145)));
+  if(segment.length<rate*.03)return null;
+  const {p,step}=fftPower(segment,rate);
+  const lo=Math.ceil(55/step),hi=Math.min(p.length-2,Math.floor(4000/step));
+  let total=0,peaks=[];
+  for(let k=lo;k<=hi;k++){
+    total+=p[k];
+    if(p[k]>p[k-1]&&p[k]>=p[k+1])peaks.push(k);
+  }
+  peaks.sort((a,b)=>p[b]-p[a]);
+  if(!peaks.length||total<=1e-12)return null;
+  const best=peaks[0],radius=Math.ceil(Math.max(14,rate/segment.length*2)/step);
+  let band=0;for(let i=Math.max(lo,best-radius);i<=Math.min(hi,best+radius);i++)band+=p[i];
+  const share=band/total;
+  if(share<.20)return null;
+  const interp=k=>{
+    const a=Math.log(p[k-1]+1e-30),b=Math.log(p[k]+1e-30),c=Math.log(p[k+1]+1e-30);
+    const d=a-2*b+c;
+    return (k+(Math.abs(d)>1e-12?Math.max(-.5,Math.min(.5,.5*(a-c)/d)):0))*step;
+  };
+  let freq=interp(best);
+  // Comparable unrelated resonances make an individual pitch ambiguous.
+  const rival=peaks.find(k=>Math.abs(k-best)>radius*2);
+  if(rival!==undefined&&p[rival]>p[best]*.70){
+    const f2=interp(rival),ratio=Math.max(f2,freq)/Math.min(f2,freq);
+    if(Math.abs(ratio-Math.round(ratio))>.045)return null;
+  }
+  // Prefer an audible lower fundamental when the dominant peak is a harmonic.
+  for(const k of peaks.slice(1,8)){
+    if(p[k]<p[best]*.12)break;
+    const f=interp(k),r=freq/f;
+    if(r>=1.95&&r<=5.05&&Math.abs(r-Math.round(r))<.035){freq=f;break;}
+  }
+  if(freq<55||freq>4000)return null;
+  return {freq,midi:midiOf(freq),share};
+}
+function drawStrikeWave(wave){
+  const c=$('strikeWave'),g=c.getContext('2d'),w=c.width,h=c.height;
+  g.fillStyle='#111827';g.fillRect(0,0,w,h);
+  g.strokeStyle='#64748b';g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
+  if(!wave?.length){g.fillStyle='#9ca3af';g.font='18px sans-serif';g.textAlign='center';g.fillText('まだ測定されていません',w/2,h/2-14);return;}
+  g.strokeStyle='#4ade80';g.lineWidth=1.5;g.beginPath();
+  let scale=.035;for(const v of wave)scale=Math.max(scale,Math.abs(v));
+  for(let i=0;i<w;i++){
+    const a=Math.floor(i*wave.length/w),b=Math.max(a+1,Math.floor((i+1)*wave.length/w));
+    let lo=1,hi=-1;
+    for(let j=a;j<b;j++){lo=Math.min(lo,wave[j]);hi=Math.max(hi,wave[j]);}
+    const y=h/2-hi/scale*h*.43,z=h/2-lo/scale*h*.43;
+    g.moveTo(i,y);g.lineTo(i,z);
+  }g.stroke();
+}
+function targetInfo(r){
+  if(!r)return null;
+  const selected=$('strikeTarget').value;
+  const target=selected===''?r.midi:Number(selected);
+  const cents=1200*Math.log2(r.freq/midiHz(target));
+  return {cents,target};
+}
+function updateStrikeDisplay(){
+  const r=lastStrike?.result;
+  $('strikeNote').textContent=r?midiLabel(r.midi):lastStrike?'判定不能':'---';
+  $('strikeHz').textContent=r?r.freq.toFixed(1)+' Hz':'--- Hz';
+  $('strikeDetail').textContent=r?westernLabel(r.midi)+' の近く（A4 = 440 Hz）':lastStrike?'音程を特定できませんでした':'物をたたいて測定';
+  const info=targetInfo(r);
+  $('tuningMarker').classList.toggle('hidden',!info);
+  $('tuningLabel').textContent=info?'目標：'+midiLabel(info.target)+'（'+midiHz(info.target).toFixed(1)+' Hz）':'音程のずれ';
+  $('strikeMessage').textContent=info?(Math.abs(info.cents)<=10?'ほぼぴったり！':Math.round(Math.abs(info.cents))+' セント '+(info.cents<0?'低い':'高い')):lastStrike?'別の物をたたくか、周囲を静かにして再測定':'まだ測定されていません';
+  if(info)$('tuningMarker').style.left=(50+Math.max(-50,Math.min(50,info.cents)))+'%';
+  drawKeyboard(r?.midi);
+}
+function recordStrike(wave,rate){
+  const result=analyzeStrike(wave,rate);
+  lastStrike={result};
+  updateStrikeDisplay();drawStrikeWave(wave);
+  const info=targetInfo(result);
+  strikeHistory.unshift({n:++strikeCount,note:result?midiLabel(result.midi):'判定不能',freq:result?result.freq.toFixed(1)+' Hz':'---',delta:info?midiLabel(info.target)+'：'+(Math.round(info.cents)>0?'+':'')+Math.round(info.cents)+' cent':'---'});
+  strikeHistory=strikeHistory.slice(0,12);renderHistory();
+}
+function renderHistory(){
+  const body=$('strikeHistory');body.replaceChildren();
+  if(!strikeHistory.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=4;td.textContent='まだ記録されていません';return;}
+  for(const r of strikeHistory){const tr=body.insertRow();for(const v of [r.n,r.note,r.freq,r.delta])tr.insertCell().textContent=v;}
+}
+function pollStrike(){
+  if(!strikeAnalyser||!ac)return;
+  strikeAnalyser.getFloatTimeDomainData(strikeData);
+  const rate=ac.sampleRate,now=ac.currentTime,n=strikeData.length;
+  const recent=Math.min(n,Math.round(rate*.045));let peak=0,sum=0;
+  for(let i=n-recent;i<n;i++){const v=strikeData[i];peak=Math.max(peak,Math.abs(v));sum+=v*v;}
+  const rms=Math.sqrt(sum/recent);
+  const sens=$('strikeSensitivity').value;
+  const absolute=sens==='high'?.008:sens==='low'?.045:.018;
+  const threshold=Math.max(absolute,noiseFloor*(sens==='high'?5:8));
+  if(pendingStrike){
+    if(now-pendingStrike.onset>=.180){
+      const start=Math.round(n-(now-pendingStrike.onset)*rate),length=Math.round(rate*.180);
+      const wave=strikeData.slice(Math.max(0,start),Math.min(n,start+length));
+      recordStrike(wave,rate);pendingStrike=null;holdUntil=now+.18;quietSince=null;
+      $('strikeStatus').textContent='測定完了・次の音を待機中';
+    }
+    return;
+  }
+  if(now<calibrateUntil){noiseFloor=noiseFloor*.8+rms*.2;return;}
+  if(now<holdUntil)return;
+  if(peak<threshold*.55){
+    if(quietSince===null)quietSince=now;
+    noiseFloor=noiseFloor*.97+rms*.03;
+    if(now-quietSince>=.06){armed=true;$('strikeStatus').textContent='測定待機中・たたいてください';}
+    return;
+  }
+  quietSince=null;
+  if(!armed){
+    noiseFloor=noiseFloor*.98+rms*.02;
+    return;
+  }
+  if(peak>=threshold){
+    let i=n-recent;
+    while(i<n-1&&Math.abs(strikeData[i])<Math.max(threshold*.4,peak*.06))i++;
+    pendingStrike={onset:now-(n-i)/rate};
+    armed=false;$('strikeStatus').textContent='測定中…';
+  }
+}
+$('strikeSensitivity').onchange=()=>resetStrikeDetection();
+$('strikeTarget').onchange=updateStrikeDisplay;
+$('strikeReset').onclick=()=>{lastStrike=null;updateStrikeDisplay();drawStrikeWave(null);resetStrikeDetection();};
+$('strikeClearHistory').onclick=()=>{strikeHistory=[];strikeCount=0;renderHistory();};
+drawKeyboard(null);drawStrikeWave(null);
 
 /* GAME */
 const challenges=[
